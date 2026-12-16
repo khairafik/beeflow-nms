@@ -6,6 +6,8 @@
   <title>BeeFlow — Sistem Informasi Agribisnis Terintegrasi | PT Nusantara Madu Sejahtera</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js for Interactive Data Visualizations -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
   <!-- Google Fonts: Inter -->
@@ -702,6 +704,241 @@
     let currentRoute = 'ringkasan';
     let accountingSubTab = 'profit';
     let selectedQrBatch = null;
+    let chartFilterPeriod = '6M';
+    let activeCharts = {};
+
+    function destroyCharts() {
+      Object.values(activeCharts).forEach(chart => {
+        if (chart && typeof chart.destroy === 'function') {
+          chart.destroy();
+        }
+      });
+      activeCharts = {};
+    }
+
+    function setChartPeriod(period) {
+      chartFilterPeriod = period;
+      renderCurrentRoute();
+    }
+
+    function initDashboardCharts() {
+      if (typeof Chart === 'undefined') return;
+      const m = calculateMetrics();
+      const trendCanvas = document.getElementById('revenueTrendChart');
+      const donutCanvas = document.getElementById('honeyVariantDonutChart');
+
+      if (trendCanvas) {
+        let labels = ['Okt 2025', 'Nov 2025', 'Des 2025', 'Jan 2026', 'Feb 2026', 'Mar 2026'];
+        let revData = [78.0, 88.5, 104.2, 92.0, 99.4, Number((m.totalRevenue / 1000000).toFixed(1))];
+        let harvestData = [142, 165, 198, 174, 189, Number(m.totalHarvestKg.toFixed(1))];
+
+        if (chartFilterPeriod === 'Q1') {
+          labels = ['Jan 2026', 'Feb 2026', 'Mar 2026'];
+          revData = [92.0, 99.4, Number((m.totalRevenue / 1000000).toFixed(1))];
+          harvestData = [174, 189, Number(m.totalHarvestKg.toFixed(1))];
+        } else if (chartFilterPeriod === 'FARM') {
+          labels = state.farms.map(f => f.name);
+          revData = state.farms.map(f => {
+            const extra = state.sales.slice(5).filter(s => {
+              const b = state.harvests.find(h => h.batchCode === s.batchCode);
+              return (b ? b.farmId : 'KBN-LMB') === f.id;
+            }).reduce((sum, x) => sum + x.subtotal, 0);
+            return Number(((f.baseRevenue + extra) / 1000000).toFixed(1));
+          });
+          harvestData = state.farms.map(f => {
+            const extraKg = state.harvests.slice(4).filter(h => h.farmId === f.id).reduce((sum, h) => sum + Number(h.netKg), 0);
+            return Number((f.baseHarvestKg + extraKg).toFixed(1));
+          });
+        }
+
+        activeCharts.trend = new Chart(trendCanvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: 'Pendapatan (Rp Juta)',
+                data: revData,
+                backgroundColor: labels.map((_, idx) => idx === labels.length - 1 ? '#B45309' : '#F59E0B'),
+                hoverBackgroundColor: '#78350F',
+                borderRadius: 10,
+                barPercentage: 0.55,
+                yAxisID: 'y'
+              },
+              {
+                label: 'Volume Panen (kg)',
+                data: harvestData,
+                type: 'line',
+                borderColor: '#059669',
+                backgroundColor: '#10B981',
+                borderWidth: 3,
+                pointRadius: 5,
+                pointHoverRadius: 7,
+                tension: 0.35,
+                yAxisID: 'y1'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: {
+                position: 'top',
+                labels: { usePointStyle: true, boxWidth: 8, font: { family: 'Inter', size: 11, weight: '600' } }
+              },
+              tooltip: {
+                backgroundColor: '#1C1917',
+                padding: 12,
+                cornerRadius: 12,
+                callbacks: {
+                  label: (ctx) => ctx.datasetIndex === 0
+                    ? ` Pendapatan: Rp ${ctx.parsed.y.toLocaleString('id-ID')} jt`
+                    : ` Panen: ${ctx.parsed.y.toLocaleString('id-ID')} kg`
+                }
+              }
+            },
+            scales: {
+              x: { grid: { display: false }, ticks: { font: { family: 'Inter', size: 11 } } },
+              y: {
+                type: 'linear',
+                position: 'left',
+                grid: { color: '#F5F5F4' },
+                ticks: {
+                  font: { family: 'Inter', size: 10 },
+                  callback: (val) => 'Rp ' + val + 'jt'
+                }
+              },
+              y1: {
+                type: 'linear',
+                position: 'right',
+                grid: { drawOnChartArea: false },
+                ticks: {
+                  font: { family: 'Inter', size: 10 },
+                  callback: (val) => val + ' kg'
+                }
+              }
+            }
+          }
+        });
+      }
+
+      if (donutCanvas) {
+        const scaleFactor = m.totalRevenue / 425890000;
+        const dataVals = [182.5, 124.8, 74.2, 44.4].map(v => Number((v * scaleFactor).toFixed(1)));
+        activeCharts.donut = new Chart(donutCanvas.getContext('2d'), {
+          type: 'doughnut',
+          data: {
+            labels: ['Madu Kaliandra', 'Madu Multiflora', 'Madu Randu', 'Madu Bunga Kopi'],
+            datasets: [{
+              data: dataVals,
+              backgroundColor: ['#F59E0B', '#10B981', '#F97316', '#3B82F6'],
+              borderWidth: 3,
+              borderColor: '#FFFFFF',
+              hoverOffset: 8
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '66%',
+            plugins: {
+              legend: {
+                position: 'bottom',
+                labels: { usePointStyle: true, boxWidth: 8, padding: 12, font: { family: 'Inter', size: 11 } }
+              },
+              tooltip: {
+                backgroundColor: '#1C1917',
+                padding: 10,
+                cornerRadius: 10,
+                callbacks: {
+                  label: (ctx) => ` ${ctx.label}: Rp ${ctx.parsed.toLocaleString('id-ID')} jt`
+                }
+              }
+            }
+          }
+        });
+      }
+    }
+
+    function initAccountingChart() {
+      if (typeof Chart === 'undefined') return;
+      const canvas = document.getElementById('farmProfitChart');
+      if (!canvas) return;
+
+      const farmStats = state.farms.map(f => {
+        const extraSales = state.sales.slice(5).filter(s => {
+          const b = state.harvests.find(h => h.batchCode === s.batchCode);
+          return (b ? b.farmId : 'KBN-LMB') === f.id;
+        });
+        const addRev = extraSales.reduce((s, x) => s + x.subtotal, 0);
+        const addHpp = extraSales.reduce((s, x) => s + (x.qty * 55000), 0);
+        const addOpEx = state.expenses.slice(6).filter(e => e.status === 'Approved' && (e.farmId === f.id || e.farmId === 'ALL'))
+          .reduce((s, e) => s + (e.farmId === 'ALL' ? Math.round(e.amount / 3) : e.amount), 0);
+
+        const rev = (f.baseRevenue + addRev) / 1000000;
+        const hpp = (f.baseHpp + addHpp) / 1000000;
+        const net = ((f.baseRevenue + addRev) - (f.baseHpp + addHpp) - (f.baseOpEx + addOpEx)) / 1000000;
+        return { name: f.name, rev: Number(rev.toFixed(1)), hpp: Number(hpp.toFixed(1)), net: Number(net.toFixed(1)) };
+      });
+
+      activeCharts.farmProfit = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: farmStats.map(f => f.name),
+          datasets: [
+            {
+              label: 'Pendapatan (Rp Juta)',
+              data: farmStats.map(f => f.rev),
+              backgroundColor: '#F59E0B',
+              borderRadius: 8
+            },
+            {
+              label: 'HPP & Beban (Rp Juta)',
+              data: farmStats.map(f => f.hpp),
+              backgroundColor: '#D6D3D1',
+              borderRadius: 8
+            },
+            {
+              label: 'Laba Bersih (Rp Juta)',
+              data: farmStats.map(f => f.net),
+              backgroundColor: '#059669',
+              borderRadius: 8
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: { usePointStyle: true, boxWidth: 8, font: { family: 'Inter', size: 11, weight: '600' } }
+            },
+            tooltip: {
+              backgroundColor: '#1C1917',
+              padding: 12,
+              cornerRadius: 12,
+              callbacks: {
+                label: (ctx) => ` ${ctx.dataset.label}: Rp ${ctx.parsed.y.toLocaleString('id-ID')} jt`
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { family: 'Inter', size: 12, weight: '600' } } },
+            y: {
+              grid: { color: '#F5F5F4' },
+              ticks: {
+                font: { family: 'Inter', size: 10 },
+                callback: (val) => 'Rp ' + val + 'jt'
+              }
+            }
+          }
+        }
+      });
+    }
 
     // ------------------------------------------------------------------
     // 2. STATE MANAGEMENT & PERSISTENCE
@@ -880,6 +1117,7 @@
     }
 
     function renderCurrentRoute() {
+      destroyCharts();
       const main = document.getElementById('main-content');
       if (currentRoute === 'ringkasan') main.innerHTML = renderDashboardView();
       else if (currentRoute === 'koloni') main.innerHTML = renderKoloniView();
@@ -891,6 +1129,8 @@
 
       updateNotifBadge();
       lucide.createIcons();
+      if (currentRoute === 'ringkasan') initDashboardCharts();
+      if (currentRoute === 'akuntansi') initAccountingChart();
     }
 
     function updateNotifBadge() {
@@ -1065,63 +1305,41 @@
           </div>
         </div>
 
-        <!-- MIDDLE ROW: TREND CHART & TOP HONEY VARIANTS -->
+        <!-- MIDDLE ROW: INTERACTIVE CHARTS (TREND & DOUGHNUT) -->
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <!-- Bar Chart Card -->
+          <!-- Interactive Dual-Axis Chart Card -->
           <div class="lg:col-span-2 bg-white rounded-2xl p-6 border border-stone-200/80 shadow-2xs flex flex-col justify-between">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <div>
-                <h2 class="font-bold text-stone-900 text-base">Tren Pendapatan & Panen</h2>
-                <p class="text-xs text-stone-400">Perbandingan capaian bulanan 6 bulan terakhir (otomatis terupdate saat ada penjualan)</p>
+                <h2 class="font-bold text-stone-900 text-base">Visualisasi Interaktif Pendapatan & Volume Panen</h2>
+                <p class="text-xs text-stone-400">Arahkan kursor ke batang/garis untuk detail angka • Klik filter periode di kanan</p>
               </div>
-              <div class="flex items-center gap-4 text-xs">
-                <span class="flex items-center gap-1.5 text-stone-600"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>Pendapatan</span>
-                <span class="flex items-center gap-1.5 text-stone-600"><span class="w-2.5 h-2.5 rounded-full bg-amber-800"></span>Bulan Berjalan</span>
+              <div class="inline-flex rounded-xl bg-amber-50 p-1 border border-amber-200/80 self-start">
+                <button type="button" onclick="setChartPeriod('6M')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${chartFilterPeriod === '6M' ? 'bg-amber-700 text-white shadow-2xs' : 'text-amber-900 hover:bg-amber-100'}">
+                  6 Bulan
+                </button>
+                <button type="button" onclick="setChartPeriod('Q1')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${chartFilterPeriod === 'Q1' ? 'bg-amber-700 text-white shadow-2xs' : 'text-amber-900 hover:bg-amber-100'}">
+                  Kuartal Q1
+                </button>
+                <button type="button" onclick="setChartPeriod('FARM')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${chartFilterPeriod === 'FARM' ? 'bg-amber-700 text-white shadow-2xs' : 'text-amber-900 hover:bg-amber-100'}">
+                  Per Kebun
+                </button>
               </div>
             </div>
 
-            <div class="grid grid-cols-6 gap-3 sm:gap-6 items-end h-52 pt-6 border-b border-stone-100 pb-2 px-2">
-              ${months.map(mon => {
-                const nominalLabel = mon.active ? formatJuta(m.totalRevenue) : `Rp ${mon.val + 20} jt`;
-                return `
-                  <div class="flex flex-col items-center h-full justify-end group">
-                    <span class="text-[11px] font-semibold ${mon.active ? 'text-amber-800' : 'text-stone-500'} mb-2">${nominalLabel}</span>
-                    <div class="w-full max-w-[44px] flex items-end justify-center gap-1 h-36">
-                      <div style="height: ${mon.val}%" class="w-7 sm:w-8 rounded-t-xl transition-all duration-500 ${mon.active ? 'bg-gradient-to-t from-amber-800 to-amber-600 shadow-sm' : 'bg-gradient-to-t from-amber-500 to-amber-400 group-hover:opacity-90'}"></div>
-                      <div style="height: ${mon.target}%" class="w-1.5 rounded-t-full bg-amber-200/80"></div>
-                    </div>
-                  </div>
-                `;
-              }).join('')}
-            </div>
-            <div class="grid grid-cols-6 gap-3 sm:gap-6 text-center pt-2 px-2">
-              ${months.map(mon => `<span class="text-xs ${mon.active ? 'font-bold text-stone-900' : 'text-stone-400'}">${mon.label}</span>`).join('')}
+            <div class="relative h-64 w-full">
+              <canvas id="revenueTrendChart"></canvas>
             </div>
           </div>
 
-          <!-- Top Honey Variants -->
-          <div class="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-2xs">
-            <h2 class="font-bold text-stone-900 text-base">Jenis Madu Terlaris</h2>
-            <p class="text-xs text-stone-400 mb-5">Kontribusi penjualan berdasarkan varian nektar</p>
-
-            <div class="space-y-4">
-              ${variants.map(v => {
-                const rev = v.baseRev * scaleFactor;
-                const kg = v.baseKg * scaleFactor;
-                const pct = totalVarRev > 0 ? Math.round((rev / totalVarRev) * 100) : 0;
-                return `
-                  <div>
-                    <div class="flex items-center justify-between text-xs font-semibold text-stone-800 mb-1.5">
-                      <span>${v.name}</span>
-                      <span>${formatRupiah(rev)}</span>
-                    </div>
-                    <div class="w-full h-2 bg-amber-50 rounded-full overflow-hidden">
-                      <div style="width: ${pct}%" class="h-full ${v.color} rounded-full transition-all duration-500"></div>
-                    </div>
-                    <div class="text-[11px] text-stone-400 mt-1">${pct}% dari total • ${kg.toFixed(1)} kg terjual</div>
-                  </div>
-                `;
-              }).join('')}
+          <!-- Top Honey Variants Interactive Doughnut -->
+          <div class="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-2xs flex flex-col justify-between">
+            <div>
+              <h2 class="font-bold text-stone-900 text-base">Proporsi Varian Nektar</h2>
+              <p class="text-xs text-stone-400 mb-3">Klik legenda untuk menyaring kontribusi varian</p>
+            </div>
+            <div class="relative h-60 w-full">
+              <canvas id="honeyVariantDonutChart"></canvas>
             </div>
           </div>
         </div>
@@ -2120,69 +2338,16 @@
           }).join('')}
         </div>
 
-        <!-- Detailed Comparison Table -->
+        <!-- Interactive Farm Profitability Chart -->
         <div class="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-2xs">
-          <h2 class="font-bold text-base text-stone-900 mb-4">Perbandingan Metrik Kinerja & Laba Rugi per Kebun</h2>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr class="border-b border-stone-200 text-[11px] font-bold text-stone-400">
-                  <th class="py-3 pr-4">Metrik</th>
-                  ${farmStats.map(f => `<th class="py-3 px-4 text-right">${f.name}</th>`).join('')}
-                  <th class="py-3 pl-4 text-right text-stone-900">Total</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-stone-100">
-                <tr>
-                  <td class="py-3 pr-4 font-medium text-stone-600">Panen (kg)</td>
-                  ${farmStats.map(f => `<td class="py-3 px-4 text-right font-semibold">${f.harvestKg.toFixed(1)}</td>`).join('')}
-                  <td class="py-3 pl-4 text-right font-bold">${totKg.toFixed(1)}</td>
-                </tr>
-                <tr>
-                  <td class="py-3 pr-4 font-medium text-stone-600">Yield per Stup (kg)</td>
-                  ${farmStats.map(f => `<td class="py-3 px-4 text-right font-semibold">${f.yieldPerStup}</td>`).join('')}
-                  <td class="py-3 pl-4 text-right font-bold">${(totKg / 210).toFixed(2)}</td>
-                </tr>
-                <tr>
-                  <td class="py-3 pr-4 font-medium text-stone-600">Penjualan</td>
-                  ${farmStats.map(f => `<td class="py-3 px-4 text-right font-semibold">${formatJuta(f.rev)}</td>`).join('')}
-                  <td class="py-3 pl-4 text-right font-bold">${formatJuta(totRev)}</td>
-                </tr>
-                <tr>
-                  <td class="py-3 pr-4 font-medium text-stone-600">HPP</td>
-                  ${farmStats.map(f => `<td class="py-3 px-4 text-right text-stone-600">${formatJuta(f.hpp)}</td>`).join('')}
-                  <td class="py-3 pl-4 text-right font-semibold">${formatJuta(totHpp)}</td>
-                </tr>
-                <tr>
-                  <td class="py-3 pr-4 font-medium text-stone-600">Laba Kotor</td>
-                  ${farmStats.map(f => `<td class="py-3 px-4 text-right font-semibold">${formatJuta(f.gross)}</td>`).join('')}
-                  <td class="py-3 pl-4 text-right font-bold">${formatJuta(totGross)}</td>
-                </tr>
-                <tr>
-                  <td class="py-3 pr-4 font-medium text-stone-600">Beban Operasional</td>
-                  ${farmStats.map(f => `<td class="py-3 px-4 text-right text-stone-600">${formatJuta(f.opEx)}</td>`).join('')}
-                  <td class="py-3 pl-4 text-right font-semibold">${formatJuta(totOpEx)}</td>
-                </tr>
-                <tr class="bg-amber-50/80 font-extrabold text-amber-950">
-                  <td class="py-3.5 pr-4">Laba Bersih</td>
-                  ${farmStats.map(f => `<td class="py-3.5 px-4 text-right">${formatJuta(f.net)}</td>`).join('')}
-                  <td class="py-3.5 pl-4 text-right">${formatJuta(totNet)}</td>
-                </tr>
-                <tr>
-                  <td class="py-3 pr-4 font-bold text-stone-700">Margin Bersih</td>
-                  ${farmStats.map((f, idx) => `<td class="py-3 px-4 text-right font-bold ${idx === 2 ? 'text-red-600' : 'text-emerald-700'}">${f.margin}%</td>`).join('')}
-                  <td class="py-3 pl-4 text-right font-extrabold text-emerald-800">${totMargin}%</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <!-- Insight Box -->
-          <div class="mt-5 p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3 text-xs text-amber-950">
-            <i data-lucide="lightbulb" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
             <div>
-              <strong>Insight Pengambilan Keputusan (Pak Budi - Owner):</strong> Farm Sleman memiliki margin terendah (${farmStats[2].margin}%). Fokus perbaikan: pengendalian kelembapan sarang (blok SL-C1-01) dan efisiensi pakan tambahan agar yield per stup naik mendekati target 3,50 kg/stup seperti Farm Lembang.
+              <h2 class="font-bold text-base text-stone-900">Grafik Komparasi Pendapatan, HPP & Laba Bersih per Kebun</h2>
+              <p class="text-xs text-stone-400">Visualisasi interaktif otomatis menyesuaikan setiap kali ada input panen, penjualan, atau pengeluaran baru</p>
             </div>
+          </div>
+          <div class="relative h-64 w-full">
+            <canvas id="farmProfitChart"></canvas>
           </div>
         </div>
 
